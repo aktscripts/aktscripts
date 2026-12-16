@@ -16,7 +16,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api graphql -f query='{user(login:"aaktt"){contributionsCollection{contributionCalendar{weeks{contributionDays{date contributionCount}}}}}}' > "$RUNNER_TEMP/counts.json"
+          gh api graphql -f login="$GITHUB_REPOSITORY_OWNER" -f query='query($login: String!) {user(login:$login){contributionsCollection{contributionCalendar{weeks{contributionDays{date contributionCount}}}}}}' > "$RUNNER_TEMP/counts.json"
       - name: Draw the past 31 days
         shell: python
         run: |
