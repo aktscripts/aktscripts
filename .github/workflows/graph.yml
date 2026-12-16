@@ -1,0 +1,51 @@
+name: Refresh contribution graph
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/graph.yml']
+permissions:
+  contents: write
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read public contribution counts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api graphql -f query='{user(login:"aaktt"){contributionsCollection{contributionCalendar{weeks{contributionDays{date contributionCount}}}}}}' > "$RUNNER_TEMP/counts.json"
+      - name: Draw the past 31 days
+        shell: python
+        run: |
+          import json, os, math
+          from pathlib import Path
+          from datetime import date
+          weeks=json.loads((Path(os.environ['RUNNER_TEMP'])/'counts.json').read_text())['data']['user']['contributionsCollection']['contributionCalendar']['weeks']
+          days=[(date.fromisoformat(d['date']),d['contributionCount']) for w in weeks for d in w['contributionDays'] if d['date']<=date.today().isoformat()][-31:]
+          assert len(days)==31
+          top=max(4,4*math.ceil(max(v for _,v in days)/4))
+          s=['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 230" width="900" height="230"><rect width="900" height="230" rx="12" fill="#0d1117"/><g font-family="system-ui,sans-serif" font-size="13" fill="#9caebe">']
+          for i in range(5):
+              y=190-40*i
+              s.append(f'<path d="M50 {y}H860" stroke="#202b38"/><text x="36" y="{y+4}" text-anchor="end">{i*top//4}</text>')
+          pts=[]
+          for i,(d,v) in enumerate(days):
+              x=50+i*27
+              pts.append(f'{x},{190-160*v/top:.2f}')
+              if i%5==0:
+                  s.append(f'<path d="M{x} 30V190" stroke="#202b38"/><text x="{x}" y="215" text-anchor="middle">{d:%b %d}</text>')
+          line=' '.join(pts)
+          s.append(f'<polygon points="50,190 {line} 860,190" fill="#89dceb" opacity=".13"/><polyline points="{line}" fill="none" stroke="#89dceb" stroke-width="3" stroke-linejoin="round"/>')
+          for p in pts:
+              x,y=p.split(',')
+              s.append(f'<circle cx="{x}" cy="{y}" r="3.5" fill="white" stroke="#89dceb"/>')
+          Path('activity.svg').write_text(''.join(s)+'</g></svg>')
+      - name: Publish graph
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add activity.svg
+          git diff --cached --quiet || (git commit -m 'Refresh activity graph' && git push)
